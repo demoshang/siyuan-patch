@@ -7,13 +7,17 @@
 1. 本地VIP(即官方的 [`功能特性`](https://b3log.org/siyuan/pricing.html)), 可以使用
     - `第三方 S3 数据同步和备份`
     - `第三方 WebDAV 数据同步和备份（不支持坚果云）`
-    - `搜索资源文件内容`
-    - `导出 PDF/图片 添加水印`
-2. **禁用** `自动下载更新安装包`
-3. 默认关闭 `Google Analytics`
-4. 默认关闭 `自动上传报错信息和诊断数据`
-5. 默认关闭 `顶栏显示头衔` `顶栏显示 VIP`
-6. 默认*开启* `点击关闭按钮后缩小到托盘中`
+
+   （通过内存 mock 用户实现，不落盘、不请求云端账号）
+2. **禁用** `自动下载更新安装包`，并注释掉 `CheckUpdate` 调用（不检查更新、不弹更新提示）
+3. 默认关闭 `顶栏显示头衔` `顶栏显示 VIP`
+4. 默认*开启* `点击关闭按钮后缩小到托盘中`
+5. 其他默认值：界面语言 `zh_CN`、同步默认 `S3`、默认生成冲突文档
+
+> 以下旧描述已与当前版本不符，故移除（均为官方上游变更，非本补丁修改）：
+> - `搜索资源文件内容`、`导出 PDF/图片 添加水印`：官方 v3.3.5 起由付费改为免费（[#16044](https://github.com/siyuan-note/siyuan/issues/16044)）
+> - `默认关闭 Google Analytics`：官方 v3.2.0 起完全移除 Google Analytics（[#15096](https://github.com/siyuan-note/siyuan/issues/15096)）
+> - `默认关闭 自动上传报错信息和诊断数据`：官方 v3.1.16 起移除 Sentry 诊断上报（[#13522](https://github.com/siyuan-note/siyuan/issues/13522)）
 
 ## 补丁如何工作
 
@@ -68,6 +72,8 @@
 - 如果手机支持 [巨魔TrollStore](https://github.com/opa334/TrollStore), 可以在 [Release](https://github.com/demoshang/siyuan-patch/releases) 下载 `ipa` 文件(未签名)安装
 
 - 否则, 不支持IOS, 因为签名证书需要花钱, 不花钱的只能使用7天, 所以就不提供了
+
+- **近期未产出新 IPA（等待上游恢复）**：上游 `siyuan-ios` 工程写死了 Swift 包依赖 `https://github.com/microsoft/onnxruntime-swift-package-manager`（`1.24.2`）。微软于 2026-11-17 因供应链安全排查将该仓库设为私有，截至 2026-12-26 仍为 404（`microsoft/onnxruntime` 等主仓库已于 12-10 恢复，但 Swift 包仓库未恢复）。`xcodebuild` 在 `Resolve Package Graph` 阶段即失败并退出（`exit code 74`），导致自 2026-11-27 起 iOS 构建均失败、无新 IPA；等官方仓库恢复后即可继续出包。
 
 ## 没有最新版吗?
 
