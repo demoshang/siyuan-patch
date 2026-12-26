@@ -21,7 +21,7 @@ jobs:
             target: "ios"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: siyuan-note
 
@@ -41,7 +41,7 @@ jobs:
           git clone https://github.com/siyuan-note/siyuan-ios.git
           cd siyuan-ios
 
-          # https://github.com/siyuan-note/siyuan-ios/commit/d72cd11a6d78df88b56a2850f0f46c2b905a5433 
+          # https://github.com/siyuan-note/siyuan-ios/commit/d72cd11a6d78df88b56a2850f0f46c2b905a5433
           # ASSETCATALOG_COMPILER_APPICON_NAME = logo;
           # 但代码里只有 AppIcon.appiconset，先复制一份看看后续会不会修复
           cp -r siyuan-ios/Assets.xcassets/AppIcon.appiconset siyuan-ios/Assets.xcassets/logo.appiconset
@@ -52,7 +52,7 @@ jobs:
           git diff
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ github.workspace }}/siyuan-note/siyuan/kernel/go.mod
           cache-dependency-path: ${{ github.workspace }}/siyuan-note/siyuan/kernel/go.sum
@@ -60,23 +60,35 @@ jobs:
       - run: go version
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
       - name: Install Node pnpm
-        run: npm install -g ${{ github.event.inputs.packageManager }}
+        run: npm install --global --allow-scripts=pnpm ${{ github.event.inputs.packageManager }}
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
+
+      - name: Get pnpm store path
+        id: pnpm-store
+        shell: bash
+        run: |
+          STORE_PATH=$(pnpm store path --silent)
+          echo "path=$STORE_PATH" >> "$GITHUB_OUTPUT"
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
 
       - name: Cache pnpm store
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
-          path: ~/.pnpm-store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.event.inputs.packageManager }}-${{ hashFiles('siyuan-note/siyuan/app/pnpm-lock.yaml') }}
+          restore-keys: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.event.inputs.packageManager }}-
 
       - name: Install Node Dependencies
         run: pnpm install --no-frozen-lockfile
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
+
+      - name: Install Electron Binary
+        run: node node_modules/electron/install.js
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
 
       - name: Building UI

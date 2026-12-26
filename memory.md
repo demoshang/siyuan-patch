@@ -1,7 +1,7 @@
 # memory.md — 补丁升级维护手册
 
 > 本文件是给**下一次维护者（人或 AI 助手）** 的操作手册。
-> 记录当前补丁状态、适配方法论、踩过的坑和验证清单。
+> 记录当前补丁状态、适配方法论、踩过的坑、上游 CI 脚本同步手册和验证清单。
 > 上次更新：2026-12-26，WorkBuddy（AI 助手），基线 v3.8.12 → **v3.9.1**。
 
 ## 当前状态
@@ -12,6 +12,7 @@
   - `patches/siyuan-android.patch`（仅 `app/build.gradle`）
 - 已验证：对 v3.9.1 tag 与上游默认分支（siyuan `master`、siyuan-android `main`）`git apply --check --3way` 均通过；kernel 编译通过
 - CI 通过 `git apply --3way` 应用补丁（见 `.github/workflows/release-*.yml`），克隆官方仓库对应 tag
+- CI 脚本已按上游 master（与 v3.9.1 tag 一致）于 2026-12-26 同步，详见「上游 CI 脚本同步操作手册」
 
 ## 补丁的 6 项功能语义（升级时必须全部保留）
 
@@ -89,6 +90,43 @@ cd /path/to/siyuan-patch && git add patches README.md memory.md docs && git comm
 7. **iOS 工作流也用 `siyuan.patch`**（`release-ios.yml` 同样 `git apply --3way`），改 kernel 补丁时不需要单独处理 iOS，但验证时如果 iOS 有额外源码改动需留意。
 8. 行号偏移（`offset N lines`）不是错误，`git apply` 会自动处理，无需重新生成——只有 `patch does not apply` 才要动手。
 
+## 上游 CI 脚本同步操作手册（每次升级必查）
+
+> 本仓库的 `.github/workflows/release-*.yml` 是自建脚本：克隆官方 tag、应用补丁后再构建。
+> 官方发新版时不仅源码会变，构建脚本与依赖（Dockerfile、pnpm、Go 工具链、assets 打包口径、action 版本）也会变。
+> **每次让 AI 助手适配新版本时，除补丁外必须同时对比上游 workflows，发现差异按本节同步。**
+
+### 对比方法
+
+```bash
+# 上游 master（与最新 release tag 的 .github/workflows 通常一致，重要版本可两者都比对）
+curl -s "https://api.github.com/repos/siyuan-note/siyuan/contents/.github/workflows?ref=master" \
+  | python3 -c "import json,sys; print('\n'.join(x['name'] for x in json.load(sys.stdin)))"
+# 重点对照：cd.yml（Android/总控）、desktop-build.yml（PC）、dockerimage.yml（Docker）
+```
+
+逐个核对本仓库 5 个脚本的对应锚点：
+
+| 本仓库脚本 | 上游对照 | 必须核对的锚点 |
+| --- | --- | --- |
+| `release-pc.yml` | `desktop-build.yml` + `cd.yml` 的 `build` matrix | `app/package.json` 的 `packageManager` / `engines.node`、pnpm store path、Electron Binary、musl 静态 Linux 内核、Windows `elevator` 助手、Linux 打包工具、`dist-*` 脚本名 |
+| `release-docker.yml` | `dockerimage.yml` + `Dockerfile` | `ARG ONNX_IMAGE` 与 `scripts/build-docker-onnx.py` 解析的不可变产物、按平台构建与多平台 manifest 合并 |
+| `release-android.yml` | `cd.yml` 的 `build_android` | `app.zip` 打包口径（排除 `stage/ocr/runtime/*`、附带 LICENSE/THIRD_PARTY_NOTICES.md）、NDK 版本、`gomobile` 版本、Gradle 签名/渠道 |
+| `release-ios.yml` | 上游 v3.9.1 起 `cd.yml` 已无 iOS job | pnpm / Electron / action 等通用项；`siyuan-ios` 仓库与 Xcode 参数 |
+| `release-cron.yml` | `app/package.json` | 从 master 取 `version` 与 `packageManager` 的解析规则 |
+
+### 同步时的固定约束（不要照搬上游 CD）
+
+1. 保留本仓库的克隆 + `git apply --3way patches/*.patch` 流程、Docker Hub 账号 `${{ secrets.DOCKER_HUB_USER }}`（`demoshang/siyuan`）以及 `KEYSTORE*` / `PERSONAL_ACCESS_TOKEN` 等 secrets。
+2. 保留 Android 的 `assembleDebug` + `signingConfigs.debug` 与 `googleplay/debug` 产物路径（上游用 `assembleOfficialRelease` + 注入 `signings.gradle`）。
+3. pnpm 12+ 用 `npm install --global --allow-scripts=pnpm`；缓存路径用 `pnpm store path --silent`，`hashFiles` 写相对 workspace 根的路径（如 `siyuan-note/siyuan/app/pnpm-lock.yaml`），不要写 `~/.pnpm-store`。
+4. Docker 必须传 `--build-arg ONNX_IMAGE=...`（用 `scripts/build-docker-onnx.py --repository b3log/siyuan` 复用上游已发布产物），不要在单条 `buildx --platform linux/amd64,linux/arm64` 里从源码编译 ONNX（arm64 走 QEMU 会卡数小时）。
+5. 同步后做 YAML 语法校验和关键锚点 grep，再提交；需要真实构建验证时在 GitHub Actions 手动触发对应 workflow。
+
+### 已同步记录
+
+- **2026-12-26（v3.9.1）**：按上游 master 同步 1~4 项——`release-docker.yml` 改用 ONNX 产物 + 按平台构建 + manifest 合并；`release-pc.yml` 补 Windows elevation helper、musl 静态 Linux 内核、Linux 打包工具、Electron Binary、UCRT64 与清理步骤；`release-android.yml` 对齐 `app.zip` 口径；三个脚本统一 pnpm / 缓存 / action 版本。`release-cron.yml` 无需改动。
+
 ## 验证清单（提交前逐项确认）
 
 - [ ] `siyuan.patch` 对新 tag `git apply --check --3way` 通过
@@ -98,6 +136,8 @@ cd /path/to/siyuan-patch && git add patches README.md memory.md docs && git comm
 - [ ] 新旧补丁「新增行内容」语义 diff 一致（第 7 步），或差异有明确理由
 - [ ] `conf.User` mock 字段与 `kernel/conf/user.go` 当前定义一一对应
 - [ ] catalog.ts 的 `node()` 签名（参数个数/顺序）与补丁假设一致
+- [ ] 已对比上游 master `.github/workflows`，按「上游 CI 脚本同步操作手册」同步本仓库脚本
+- [ ] 所有 `.github/workflows/*.yml` YAML 语法校验通过、关键锚点 grep 复核无误
 - [ ] commit message 格式 `fix: v<X.Y.Z>`
 - [ ] 更新本文件「当前状态」与 README 顶部的基线版本号
 

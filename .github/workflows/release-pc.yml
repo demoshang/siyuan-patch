@@ -43,7 +43,7 @@ jobs:
             electron_args: "dist"
             goos: "windows"
             gobin: "bin"
-            mingwsys: "MINGW64"
+            mingwsys: "UCRT64"
             goarch: "amd64"
             suffix: "win.exe"
 
@@ -53,8 +53,8 @@ jobs:
         run: |
           git config --global core.autocrlf false
           git config --global core.eol lf
-          
-      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v7
         with:
           path: siyuan-note
 
@@ -70,14 +70,15 @@ jobs:
 
           git status
 
-      - name: Set up MingGW
+      - name: Set up MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
-        if: contains( matrix.config.goos, 'windows')
+        if: contains(matrix.config.goos, 'windows')
         with:
-          install: p7zip mingw-w64-x86_64-lua
+          msystem: UCRT64
+          install: p7zip mingw-w64-ucrt-x86_64-lua
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ github.workspace }}/siyuan-note/siyuan/kernel/go.mod
           cache-dependency-path: ${{ github.workspace }}/siyuan-note/siyuan/kernel/go.sum
@@ -86,7 +87,7 @@ jobs:
 
       - name: Set up goversioninfo
         run: go get github.com/josephspurrier/goversioninfo/cmd/goversioninfo && go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo
-        if: contains( matrix.config.goos, 'windows')
+        if: contains(matrix.config.goos, 'windows')
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
         env:
           GO111MODULE: on
@@ -96,35 +97,77 @@ jobs:
           GOARCH: ${{ matrix.config.goarch }}
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
       - name: Install Node pnpm
-        run: npm install -g ${{ github.event.inputs.packageManager }}
+        run: npm install --global --allow-scripts=pnpm ${{ github.event.inputs.packageManager }}
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
+
+      - name: Get pnpm store path
+        id: pnpm-store
+        shell: bash
+        run: |
+          STORE_PATH=$(pnpm store path --silent)
+          echo "path=$STORE_PATH" >> "$GITHUB_OUTPUT"
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
 
       - name: Cache pnpm store
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
-          path: ~/.pnpm-store
-          key: pnpm-${{ runner.os }}-${{ hashFiles('app/pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.event.inputs.packageManager }}-${{ hashFiles('siyuan-note/siyuan/app/pnpm-lock.yaml') }}
+          restore-keys: pnpm-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.event.inputs.packageManager }}-
 
       - name: Install Node Dependencies
         run: pnpm install --no-frozen-lockfile
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
+
+      - name: Install Electron Binary
+        run: node node_modules/electron/install.js
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
 
       - name: Building UI
         run: pnpm run build
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/app
 
+      - name: Clean Build and Kernel Directories
+        shell: bash
+        run: |
+          rm -rf "${{ github.workspace }}/siyuan-note/siyuan/app/build"
+          rm -rf "${{ github.workspace }}/siyuan-note/siyuan/app/kernel"*
+
+      - name: Set up Linux musl compiler
+        id: musl-compiler
+        if: matrix.config.goos == 'linux'
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.config.goarch }}
+        run: |
+          case "$GOARCH" in
+            amd64)
+              target_prefix=x86_64-linux-musl
+              sha256=c5d410d9f82a4f24c549fe5d24f988f85b2679b452413a9f7e5f7b956f2fe7ea
+              ;;
+            arm64)
+              target_prefix=aarch64-linux-musl
+              sha256=c909817856d6ceda86aa510894fa3527eac7989f0ef6e87b5721c58737a06c38
+              ;;
+            *) echo "Unsupported Linux architecture: $GOARCH"; exit 1 ;;
+          esac
+          curl --fail --location --retry 3 "https://github.com/musl-cc/musl.cc/releases/download/v0.0.1/${target_prefix}-cross.tgz" -o "$RUNNER_TEMP/musl-cross.tgz"
+          printf '%s  %s\n' "$sha256" "$RUNNER_TEMP/musl-cross.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/musl-cross.tgz" -C "$RUNNER_TEMP"
+          echo "cc=$RUNNER_TEMP/${target_prefix}-cross/bin/${target_prefix}-gcc" >> "$GITHUB_OUTPUT"
+
       - name: Generate Icon Resource and Properties/Version Info For Windows
         run: ${{ github.workspace }}\go\${{ matrix.config.gobin }}\goversioninfo -platform-specific=true -icon="resource\icon.ico" -manifest="resource\goversioninfo.exe.manifest"
-        if: contains( matrix.config.goos, 'windows')
+        if: contains(matrix.config.goos, 'windows')
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
 
       - name: Building Kernel
+        if: matrix.config.goos != 'linux'
         run: go build --tags "fts5 sqlcipher" -o "${{ matrix.config.kernel_path }}" -v -ldflags "${{ matrix.config.build_args }}"
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
         env:
@@ -134,9 +177,48 @@ jobs:
           GOPATH: ${{ github.workspace }}/go
           GOARCH: ${{ matrix.config.goarch }}
 
-      - name: Install RPM build tools
+      - name: Copy Windows elevation helper
+        if: matrix.config.goos == 'windows'
+        shell: bash
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
+        env:
+          GOARCH: ${{ matrix.config.goarch }}
+          KERNEL_PATH: ${{ matrix.config.kernel_path }}
+        run: cp "../app/elevator/elevator-${GOARCH}.exe" "$(dirname "$KERNEL_PATH")/elevator.exe"
+
+      - name: Building Linux Kernel
         if: matrix.config.goos == 'linux'
-        run: sudo apt-get install -y rpm
+        run: go build -buildmode=pie -tags "fts5 sqlcipher" -o "${{ matrix.config.kernel_path }}" -v -ldflags "${{ matrix.config.build_args }} -extldflags -static-pie" .
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
+        env:
+          GO111MODULE: on
+          CGO_ENABLED: 1
+          CC: ${{ steps.musl-compiler.outputs.cc }}
+          GOOS: linux
+          GOARCH: ${{ matrix.config.goarch }}
+
+      - name: Install Linux package build tools
+        if: matrix.config.goos == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm binutils zsync
+
+      - name: Verify static Linux Kernel
+        if: matrix.config.goos == 'linux'
+        shell: bash
+        working-directory: ${{ github.workspace }}/siyuan-note/siyuan/kernel
+        env:
+          KERNEL_PATH: ${{ matrix.config.kernel_path }}
+          LC_ALL: C
+        run: |
+          program_headers="$(readelf -lW "$KERNEL_PATH")"
+          dynamic_section="$(readelf -dW "$KERNEL_PATH")"
+          # 静态内核不应包含动态加载器或共享库依赖。
+          if [[ "$program_headers" == *INTERP* || "$dynamic_section" == *"(NEEDED)"* ]]; then
+            echo "Linux kernel must be statically linked"
+            echo "$program_headers"
+            echo "$dynamic_section"
+            exit 1
+          fi
+          "$KERNEL_PATH" --version
 
       - name: Building Electron
         run: pnpm run ${{ matrix.config.electron_args }}

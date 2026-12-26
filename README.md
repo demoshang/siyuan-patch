@@ -49,7 +49,7 @@
 
 ## 关于维护
 
-本项目由 **WorkBuddy**（AI 助手）维护：每次思源发新版后，由 WorkBuddy 按 [memory.md](./memory.md) 中记录的流程重新适配补丁并验证提交。若你使用 AI 助手维护本仓库，请直接照做该指南即可。
+本项目由 **WorkBuddy**（AI 助手）维护：每次思源发新版后，由 WorkBuddy 按 [memory.md](./memory.md) 中记录的流程重新适配补丁、检查并同步上游 CI 脚本，验证后提交。若你使用 AI 助手维护本仓库，请直接照做该指南即可。
 
 ## 如何下载 客户端(Windows / Mac / Linux / Android)
 

@@ -25,7 +25,7 @@ jobs:
           tool-cache: false
 
           # all of these default to true, but feel free to set to
-          # "false" if necessary for your workflow
+          # "false" if necessary for this workflow
           android: true
           dotnet: true
           haskell: true
@@ -33,7 +33,7 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: siyuan-note
 
@@ -50,20 +50,42 @@ jobs:
           git status
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Setup Docker buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_HUB_USER }}
           password: ${{ secrets.DOCKER_HUB_PWD }}
 
-      - name: Build the Docker image
+      - name: Build platform images
         working-directory: ${{ github.workspace }}/siyuan-note/siyuan
-        run: |
-          docker buildx build --push --platform linux/amd64,linux/arm64 --build-arg GOPROXY=https://proxy.golang.org,direct -t ${{ env.DOCKER_HUB_USER }}/siyuan:latest -t ${{ env.DOCKER_HUB_USER }}/siyuan:${{ github.event.inputs.version }} .
         env:
           DOCKER_HUB_USER: ${{ secrets.DOCKER_HUB_USER }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -e
+          CANDIDATES=()
+          for entry in "amd64:linux/amd64" "arm64:linux/arm64"; do
+            ID="${entry%%:*}"
+            PLATFORM="${entry#*:}"
+            # 复用上游已发布的不可变 ONNX 运行时产物，避免在 CI 中从源码编译数小时
+            ONNX_IMAGE=$(python3 scripts/build-docker-onnx.py --context . \
+              --repository b3log/siyuan --platform "$PLATFORM" --parallel 2 \
+              --records "$RUNNER_TEMP/onnx-$ID" | jq -er .image)
+            echo "ONNX_IMAGE($PLATFORM)=$ONNX_IMAGE"
+            CANDIDATE="$DOCKER_HUB_USER/siyuan:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ID"
+            docker buildx build --push --platform "$PLATFORM" \
+              --build-arg "ONNX_IMAGE=$ONNX_IMAGE" \
+              --cache-from "type=registry,ref=$DOCKER_HUB_USER/siyuan:buildcache-$ID" \
+              --cache-to "type=registry,ref=$DOCKER_HUB_USER/siyuan:buildcache-$ID,mode=max" \
+              -t "$CANDIDATE" .
+            CANDIDATES+=("$CANDIDATE")
+          done
+          docker buildx imagetools create \
+            -t "$DOCKER_HUB_USER/siyuan:latest" \
+            -t "$DOCKER_HUB_USER/siyuan:$VERSION" \
+            "${CANDIDATES[@]}"
