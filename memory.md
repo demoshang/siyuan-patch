@@ -2,15 +2,15 @@
 
 > 本文件是给**下一次维护者（人或 AI 助手）** 的操作手册。
 > 记录当前补丁状态、适配方法论、踩过的坑和验证清单。
-> 上次更新：2026-11-26，WorkBuddy（AI 助手，模型：qwen3.8-flash），基线 v3.8.7 → **v3.8.12**。
+> 上次更新：2026-12-26，WorkBuddy（AI 助手），基线 v3.8.12 → **v3.9.1**。
 
 ## 当前状态
 
-- 补丁基线：`siyuan` **v3.8.12**、`siyuan-android` **v3.8.12**
+- 补丁基线：`siyuan` **v3.9.1**、`siyuan-android` **v3.9.1**
 - 补丁文件：
   - `patches/siyuan.patch`（9 个文件，桌面/Docker/iOS 共用）
   - `patches/siyuan-android.patch`（仅 `app/build.gradle`）
-- 已验证：对 v3.8.12 tag 与 master 分支 `git apply --check` 均通过；kernel 编译通过
+- 已验证：对 v3.9.1 tag 与上游默认分支（siyuan `master`、siyuan-android `main`）`git apply --check --3way` 均通过；kernel 编译通过
 - CI 通过 `git apply --3way` 应用补丁（见 `.github/workflows/release-*.yml`），克隆官方仓库对应 tag
 
 ## 补丁的 6 项功能语义（升级时必须全部保留）
@@ -35,8 +35,8 @@ mkdir -p /tmp/siyuan-patch-work && cd /tmp/siyuan-patch-work
 rm -rf siyuan siyuan-android
 
 # 1. 浅克隆最新 release tag（先 git tag 或 GitHub 查最新版本号）
-git clone --depth 1 --branch v3.8.12 https://github.com/siyuan-note/siyuan.git siyuan
-git clone --depth 1 --branch v3.8.12 https://github.com/siyuan-note/siyuan-android.git siyuan-android
+git clone --depth 1 --branch v3.9.1 https://github.com/siyuan-note/siyuan.git siyuan
+git clone --depth 1 --branch v3.9.1 https://github.com/siyuan-note/siyuan-android.git siyuan-android
 
 # 2. 先直接试旧补丁，看哪些 hunk 失效
 cd siyuan
@@ -72,10 +72,10 @@ diff <(git -C /path/to/siyuan-patch show HEAD:patches/siyuan.patch | grep '^+' \
      <(grep '^+' /tmp/siyuan-patch-work/siyuan-new.patch \
       | grep -v '^+++' | sed 's/[[:space:]]\+/ /g' | sort)
 
-# 8. 拷回仓库并提交（commit message 沿用惯例 "fix: v3.8.12"）
+# 8. 拷回仓库并提交（commit message 沿用惯例 "fix: v3.9.1"）
 cp /tmp/siyuan-patch-work/siyuan-new.patch        /path/to/siyuan-patch/patches/siyuan.patch
 cp /tmp/siyuan-patch-work/siyuan-android-new.patch /path/to/siyuan-patch/patches/siyuan-android.patch
-cd /path/to/siyuan-patch && git add patches && git commit -m "fix: v<X.Y.Z>"
+cd /path/to/siyuan-patch && git add patches README.md memory.md docs && git commit -m "fix: v<X.Y.Z>"
 ```
 
 ## 踩坑记录（重要，别重复踩）
@@ -83,7 +83,7 @@ cd /path/to/siyuan-patch && git add patches && git commit -m "fix: v<X.Y.Z>"
 1. **不要在已有本地改动的 siyuan 工作副本上测补丁**。`git checkout -f <tag>` 后 `git apply --3way` 仍会报 `does not match index`（暂存区残留）。永远用全新浅克隆。
 2. **CI 是浅克隆，`--3way` 经常没有 blob**，会打印 `repository lacks the necessary blob` 然后退回直接应用——所以上下文行必须精确匹配，不能指望三方合并兜底。生成补丁时基于干净工作树，`index abc1234..def5678` 短哈希是真实 blob 哈希，CI 上如果 blob 缺失同样退回直接应用，无碍。
 3. **`--src-prefix` / `--dst-prefix` 必须显式指定**为 `forkSrcPrefix/` 和 `forkDstPrefix/`，否则生成的是 `a/` `b/` 前缀，与仓库既有格式不一致（`git apply` 其实两者都吃，但保持一致便于 diff 审阅）。
-4. **appearance.go 是重灾区**：官方频繁往 `NewAppearanceForContainer` 返回的结构体字面量里加字段（v3.8.12 加了 `ShowFloatingStatusBar`、`Notifications`、`EntryVisibility` 等），字段名长度变化会让 gofmt 把**所有**键的冒号对齐列挪动，旧上下文全部失配。遇到此文件直接手工改两行最省事，不要硬调补丁。
+4. **appearance.go 是重灾区**：官方频繁往 `NewAppearanceForContainer` 返回的结构体字面量里加字段（v3.8.12 加了 `ShowFloatingStatusBar`、`Notifications`、`EntryVisibility` 等；v3.9.1 在 `Lang` 与 `CloseButtonBehavior` 之间插入 `LangOS: true`），字段名长度变化会让 gofmt 把**所有**键的冒号对齐列挪动，或在两行之间插字段导致旧上下文失配。遇到此文件直接手工改 `Lang` / `CloseButtonBehavior` 两行最省事，不要硬调补丁。
 5. **siyuan-android 的 build.gradle 已重构**（v3.8.9+）：官方把签名配置拆到 `signings.gradle`（仓库里只有 `signings.templates.gradle` 模板，需自行复制），且 Groovy 语法改成 `key = value`。旧补丁上下文（`versionName siyuanVersionName` 无 `=`）在新版完全对不上。注意 `release` buildType 引用了 `signingConfigs.siyuanConfig`，所以补丁必须保留我们自定义的 `siyuanConfig` 块，否则 Gradle 配置阶段直接报错。
 6. **conf.User 字段类型是 float64**，mock 里写 `-1` / `1` 整数字面量没问题（Go 自动转换），但如果官方新增必填字段（非指针、零值不合法），`go build` 不会报错、运行才会出问题——升级时人工过一遍 `kernel/conf/user.go` 的字段列表和 mock 是否对齐。
 7. **iOS 工作流也用 `siyuan.patch`**（`release-ios.yml` 同样 `git apply --3way`），改 kernel 补丁时不需要单独处理 iOS，但验证时如果 iOS 有额外源码改动需留意。
@@ -103,7 +103,7 @@ cd /path/to/siyuan-patch && git add patches && git commit -m "fix: v<X.Y.Z>"
 
 ## 快速参考
 
-- 官方仓库：`siyuan-note/siyuan`（主分支叫 **master**，不是 main）、`siyuan-note/siyuan-android`
-- 查最新版本：`git ls-remote --tags https://github.com/siyuan-note/siyuan.git | grep -v alpha | grep -v beta | tail`
+- 官方仓库：`siyuan-note/siyuan`（主分支叫 **master**，不是 main）、`siyuan-note/siyuan-android`（主分支叫 **main**，没有 master）
+- 查最新版本：`git ls-remote --tags https://github.com/siyuan-note/siyuan.git | grep -E 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#.*refs/tags/##' | sort -V | tail`
 - CI 应用命令：`git apply --3way patches/siyuan.patch`（工作目录 = 克隆的 siyuan 根）
-- 本次修复的完整记录：git log `fix: v3.8.12`（2026-11-26）
+- 本次修复的完整记录：git log `fix: v3.9.1`（2026-12-26），详见 `docs/fix-report-v3.9.1.md`

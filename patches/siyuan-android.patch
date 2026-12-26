@@ -1,5 +1,5 @@
 diff --git forkSrcPrefix/app/build.gradle forkDstPrefix/app/build.gradle
-index ca93fcf..7f1d592 100644
+index 5c903cf..c316073 100644
 --- forkSrcPrefix/app/build.gradle
 +++ forkDstPrefix/app/build.gradle
 @@ -5,7 +5,7 @@ plugins {

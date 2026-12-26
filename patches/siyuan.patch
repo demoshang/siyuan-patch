@@ -1,8 +1,8 @@
 diff --git forkSrcPrefix/app/src/config/entryVisibility/catalog.ts forkDstPrefix/app/src/config/entryVisibility/catalog.ts
-index f2a7030..2951b66 100644
+index 7f6f295..f19cc8f 100644
 --- forkSrcPrefix/app/src/config/entryVisibility/catalog.ts
 +++ forkDstPrefix/app/src/config/entryVisibility/catalog.ts
-@@ -694,8 +694,15 @@ const topBarBuiltinChildren = [
+@@ -712,8 +712,15 @@ const topBarBuiltinChildren = [
      node("barBack", lang("goBack")),
      node("barForward", lang("goForward")),
      fixed("drag", lang("entryTopBarDrag")),
@@ -21,10 +21,10 @@ index f2a7030..2951b66 100644
      node("barCommand", lang("commandPanel")),
      node("barSearch", lang("globalSearch")),
 diff --git forkSrcPrefix/kernel/api/setting.go forkDstPrefix/kernel/api/setting.go
-index 7e9c522..7344d05 100644
+index 26bde55..ab84624 100644
 --- forkSrcPrefix/kernel/api/setting.go
 +++ forkDstPrefix/kernel/api/setting.go
-@@ -463,18 +463,37 @@ var getPublish = contractHandler(apicontract.GetPublish, func(c *gin.Context, re
+@@ -469,18 +469,37 @@ var getPublish = contractHandler(apicontract.GetPublish, func(c *gin.Context, re
  })
  
  var getCloudUser = contractHandler(apicontract.GetCloudUser, func(c *gin.Context, request apicontract.SettingCloudUserRequest) apicontract.Response[*apicontract.SettingUser] {
@@ -75,7 +75,7 @@ index 7e9c522..7344d05 100644
  	if model.IsAdminRoleContext(c) {
  		return nil
 diff --git forkSrcPrefix/kernel/api/system.go forkDstPrefix/kernel/api/system.go
-index 33f84e6..1ccae5b 100644
+index 01c5aa3..f3a0cdb 100644
 --- forkSrcPrefix/kernel/api/system.go
 +++ forkDstPrefix/kernel/api/system.go
 @@ -430,10 +430,10 @@ func normalizeCustomEmojiPath(name, ext string) (string, error) {
@@ -93,25 +93,26 @@ index 33f84e6..1ccae5b 100644
  })
  
 diff --git forkSrcPrefix/kernel/conf/appearance.go forkDstPrefix/kernel/conf/appearance.go
-index 4f7aacc..cba3a63 100644
+index 1f34e90..1388322 100644
 --- forkSrcPrefix/kernel/conf/appearance.go
 +++ forkDstPrefix/kernel/conf/appearance.go
-@@ -94,8 +94,8 @@ func NewAppearanceForContainer(mobile bool) *Appearance {
+@@ -95,9 +95,9 @@ func NewAppearanceForContainer(mobile bool) *Appearance {
  		Icon:                  "litheness",
  		CodeBlockThemeLight:   "github",
  		CodeBlockThemeDark:    "base16/dracula",
 -		Lang:                  "en",
--		CloseButtonBehavior:   0,
 +		Lang:                  "zh_CN",
+ 		LangOS:                true,
+-		CloseButtonBehavior:   0,
 +		CloseButtonBehavior:   1,
  		HideToolbar:           true,
  		HideStatusBar:         false,
  		ShowFloatingStatusBar: false,
 diff --git forkSrcPrefix/kernel/conf/sync.go forkDstPrefix/kernel/conf/sync.go
-index 2a24195..f826939 100644
+index 31cbadb..f87a0bf 100644
 --- forkSrcPrefix/kernel/conf/sync.go
 +++ forkDstPrefix/kernel/conf/sync.go
-@@ -31,8 +31,8 @@ func NewSync() *Sync {
+@@ -33,8 +33,8 @@ func NewSync() *Sync {
  		Enabled:             false,
  		Perception:          false,
  		Mode:                1,
@@ -123,10 +124,10 @@ index 2a24195..f826939 100644
  		LAN:                 &LANSync{MaxConcurrentReqs: 16},
  	}
 diff --git forkSrcPrefix/kernel/conf/system.go forkDstPrefix/kernel/conf/system.go
-index 83bc953..85b0630 100644
+index 5939795..b7a76c4 100644
 --- forkSrcPrefix/kernel/conf/system.go
 +++ forkDstPrefix/kernel/conf/system.go
-@@ -61,7 +61,7 @@ type Onboarding struct {
+@@ -62,7 +62,7 @@ type Onboarding struct {
  func NewSystem() *System {
  	return &System{
  		NetworkProxy:       &NetworkProxy{},
@@ -136,10 +137,10 @@ index 83bc953..85b0630 100644
  	}
  }
 diff --git forkSrcPrefix/kernel/model/cloud_service.go forkDstPrefix/kernel/model/cloud_service.go
-index 3f8cdcd..b5c4baa 100644
+index fe8ff03..0f33741 100644
 --- forkSrcPrefix/kernel/model/cloud_service.go
 +++ forkDstPrefix/kernel/model/cloud_service.go
-@@ -311,6 +311,9 @@ func refreshSubscriptionExpirationRemind() {
+@@ -312,6 +312,9 @@ func refreshSubscriptionExpirationRemind() {
  func refreshUser() {
  	defer logging.Recover()
  
@@ -150,10 +151,10 @@ index 3f8cdcd..b5c4baa 100644
  		_, err := RefreshUser(user.UserToken)
  		if nil != err {
 diff --git forkSrcPrefix/kernel/model/mount.go forkDstPrefix/kernel/model/mount.go
-index 53ea29d..b9acde8 100644
+index 032d19b..7394b3c 100644
 --- forkSrcPrefix/kernel/model/mount.go
 +++ forkDstPrefix/kernel/model/mount.go
-@@ -600,8 +600,8 @@ func mountBox(boxID string) (alreadyMount bool, err error) {
+@@ -605,8 +605,8 @@ func mountBoxWithIndex(boxID string, rebuildIndex bool) (alreadyMount bool, err
  		task.AppendAsyncTaskWithDelay(task.PushMsg, 3*time.Second, util.PushErrMsg, Conf.Language(244), 7000)
  		go func() {
  			// 每次打开帮助文档时自动检查版本更新并提醒 https://github.com/siyuan-note/siyuan/issues/5057
@@ -165,10 +166,10 @@ index 53ea29d..b9acde8 100644
  	}
  
 diff --git forkSrcPrefix/kernel/model/updater.go forkDstPrefix/kernel/model/updater.go
-index e63c6a0..d04e206 100644
+index f778f86..eb62437 100644
 --- forkSrcPrefix/kernel/model/updater.go
 +++ forkDstPrefix/kernel/model/updater.go
-@@ -367,6 +367,8 @@ func isVersionUpToDate(releaseVer string) bool {
+@@ -334,6 +334,8 @@ func isVersionUpToDate(releaseVer string) bool {
  var skipInstallPkgPlatformCached = -1
  
  func skipNewVerInstallPkg() bool {

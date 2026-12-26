@@ -1,6 +1,6 @@
 # siyuan patch [思源笔记](https://github.com/siyuan-note/siyuan)本地VIP
 
-> 当前补丁基线：**v3.8.12**（2026-11-26 由 **WorkBuddy**（模型：qwen3.8-flash）适配，详见 [补丁维护指南](./memory.md)）
+> 当前补丁基线：**v3.9.1**（2026-12-26 由 **WorkBuddy** 适配，详见 [补丁维护指南](./memory.md)）
 
 ## 修改了哪些内容
 
@@ -37,23 +37,19 @@
 | `app/src/config/entryVisibility/catalog.ts` | 顶栏 VIP / 头衔默认隐藏 |
 | `app/build.gradle`(android) | 注释 `signings.gradle`，内置 debug 签名配置 |
 
-## 本次 v3.8.12 适配说明（2026-11-26）
+## 本次 v3.9.1 适配说明（2026-12-26）
 
-**问题**：官方发布 v3.8.12 后 CI 构建失败，`git apply --3way` 报 `patch does not apply`。
+**问题**：官方发布 v3.9.1 后，旧 v3.8.12 补丁的 `kernel/conf/appearance.go` hunk 失效（`patch does not apply`）。
 
-**原因**：
+**原因**：`NewAppearanceForContainer` 在 `Lang` 与 `CloseButtonBehavior` 之间新增了 `LangOS: true`，旧补丁上下文不再连续。
 
-1. `kernel/conf/appearance.go` 的 `NewAppearanceForContainer` 新增了 `ShowFloatingDockBar`、`Notifications` 等字段，gofmt 对齐宽度变化，旧补丁上下文匹配失败；浅克隆导致 blob 缺失，`--3way` 也无法回退三方合并。
-2. siyuan-android 仓库重构了 `app/build.gradle`：`signingConfigs` 移到了 `signings.gradle`（仓库中只剩 `signings.templates.gradle`），且语法改为 `key = value` 赋值风格，旧补丁 hunk 上下文完全失效。
-3. 其余文件仅行号漂移，`git apply` 可自动偏移，无需改动。
+**修复方法**（完整流程见 [memory.md](./memory.md)，详见 [v3.9.1 适配报告](./docs/fix-report-v3.9.1.md)）：克隆干净的 v3.9.1 源码 → `git apply --reject` 应用旧补丁（10 个 hunk 中 9 个自动成功）→ 手工修复 `appearance.go` 两行默认值 → 用 `git diff --src-prefix=forkSrcPrefix/ --dst-prefix=forkDstPrefix/` 重新生成补丁 → `git apply --check --3way` 与 `go build` 双重验证。
 
-**修复方法**（完整流程见 [memory.md](./memory.md)）：克隆干净的 v3.8.12 源码 → 应用旧补丁（能自动应用的部分）→ 手工修复失效的 hunk → 用 `git diff --src-prefix=forkSrcPrefix/ --dst-prefix=forkDstPrefix/` 重新生成补丁 → `git apply --check` 与 `go build` 双重验证。
-
-**验证结果**：新补丁对 v3.8.12 tag 与最新 master 分支均可干净应用；打补丁后 kernel `go build ./api/... ./model/... ./conf/...` 编译通过；6 项功能语义全部保留。
+**验证结果**：新补丁对 v3.9.1 tag 与上游最新分支（siyuan `master` / siyuan-android `main`）均可干净应用；打补丁后 kernel `go build ./api/... ./model/... ./conf/...` 编译通过；6 项功能语义与新旧补丁新增行完全一致。
 
 ## 关于维护
 
-本项目由 **WorkBuddy**（AI 助手，当前模型：qwen3.8-flash）维护：每次思源发新版后，由 WorkBuddy 按 [memory.md](./memory.md) 中记录的流程重新适配补丁并验证提交。若你使用 AI 助手维护本仓库，请直接照做该指南即可。
+本项目由 **WorkBuddy**（AI 助手）维护：每次思源发新版后，由 WorkBuddy 按 [memory.md](./memory.md) 中记录的流程重新适配补丁并验证提交。若你使用 AI 助手维护本仓库，请直接照做该指南即可。
 
 ## 如何下载 客户端(Windows / Mac / Linux / Android)
 
