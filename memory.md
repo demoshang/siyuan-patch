@@ -8,13 +8,13 @@
 
 - 补丁基线：`siyuan` **v3.9.1**、`siyuan-android` **v3.9.1**
 - 补丁文件：
-  - `patches/siyuan.patch`（9 个文件，桌面/Docker/iOS 共用）
+  - `patches/siyuan.patch`（10 个文件，桌面/Docker/iOS 共用）
   - `patches/siyuan-android.patch`（仅 `app/build.gradle`）
 - 已验证：对 v3.9.1 tag 与上游默认分支（siyuan `master`、siyuan-android `main`）`git apply --check --3way` 均通过；kernel 编译通过
 - CI 通过 `git apply --3way` 应用补丁（见 `.github/workflows/release-*.yml`），克隆官方仓库对应 tag
 - CI 脚本已按上游 master（与 v3.9.1 tag 一致）于 2026-12-26 同步，详见「上游 CI 脚本同步操作手册」
 
-## 补丁的 6 项功能语义（升级时必须全部保留）
+## 补丁的 7 项功能语义（升级时必须全部保留）
 
 1. **本地 VIP mock**：`kernel/api/setting.go` 的 `getCloudUser` handler 直接构造 `&conf.User{...}`（关键字段 `UserSiYuanSubscriptionType: 1` 终生订阅、`UserSiYuanOneTimePayStatus: 1` 功能特性已付费），`model.Conf.SetUser(user)` 只写内存不落盘，返回 `apicontract.Success(settingUserPayload(user))`
 2. **禁用云端用户刷新**：`kernel/model/cloud_service.go` 的 `refreshUser()` 函数体开头 `return`（否则伪造 token 会报「获取社区用户账号失败」）
@@ -24,6 +24,7 @@
 4. **禁用检查更新**：`kernel/api/system.go` `checkUpdate` handler 注释掉 `model.CheckUpdate`；`kernel/model/mount.go` `mountBox` 里 goroutine 中的 `CheckUpdate(true)` 注释掉
 5. **默认值改动**：`kernel/conf/appearance.go` `Lang: "zh_CN"`、`CloseButtonBehavior: 1`；`kernel/conf/sync.go` `NewSync()` `Provider: ProviderS3`、`GenerateConflictDoc: true`
 6. **顶栏隐藏 VIP/头衔**：`app/src/config/entryVisibility/catalog.ts` 中 `toolbarVIP` / `toolbarTitle` 两个 `node()` 加第三个参数 `true` 和 options 对象 `{ defaultVisible: () => false, customDefaultVisible: false }`
+7. **忽略云端鉴权失败**：`kernel/model/cloud_account_auth.go` 的 `cloudAccountAuthFailureHandler()` 开头 `return func() {}`，阻止任何携带伪造 token 的云端请求收到 401 后调用 `logoutUserLocked()` 清除内存 mock 用户并通过 `setCloudUser` 把前端打回登录页（issue #36：升级 3.9.x 后触发云端校验，账号页/同步设置变为「需要登录」）
 
 Android 补丁：注释 `apply from: rootProject.file('signings.gradle')`，在 `defaultConfig` 后插入 `signingConfigs { siyuanConfig {...} debug {...} }`（keystore 指向 `../keystore/debug.jks`，debug 密码取环境变量 `KEYSTORE_PASSWORD`），debug buildType 加 `signingConfig signingConfigs.debug` 并把 `app_name` 从 `SiYuan-Debug` 改为 `SiYuan`。
 
@@ -86,9 +87,10 @@ cd /path/to/siyuan-patch && git add patches README.md memory.md docs && git comm
 3. **`--src-prefix` / `--dst-prefix` 必须显式指定**为 `forkSrcPrefix/` 和 `forkDstPrefix/`，否则生成的是 `a/` `b/` 前缀，与仓库既有格式不一致（`git apply` 其实两者都吃，但保持一致便于 diff 审阅）。
 4. **appearance.go 是重灾区**：官方频繁往 `NewAppearanceForContainer` 返回的结构体字面量里加字段（v3.8.12 加了 `ShowFloatingStatusBar`、`Notifications`、`EntryVisibility` 等；v3.9.1 在 `Lang` 与 `CloseButtonBehavior` 之间插入 `LangOS: true`），字段名长度变化会让 gofmt 把**所有**键的冒号对齐列挪动，或在两行之间插字段导致旧上下文失配。遇到此文件直接手工改 `Lang` / `CloseButtonBehavior` 两行最省事，不要硬调补丁。
 5. **siyuan-android 的 build.gradle 已重构**（v3.8.9+）：官方把签名配置拆到 `signings.gradle`（仓库里只有 `signings.templates.gradle` 模板，需自行复制），且 Groovy 语法改成 `key = value`。旧补丁上下文（`versionName siyuanVersionName` 无 `=`）在新版完全对不上。注意 `release` buildType 引用了 `signingConfigs.siyuanConfig`，所以补丁必须保留我们自定义的 `siyuanConfig` 块，否则 Gradle 配置阶段直接报错。
-6. **conf.User 字段类型是 float64**，mock 里写 `-1` / `1` 整数字面量没问题（Go 自动转换），但如果官方新增必填字段（非指针、零值不合法），`go build` 不会报错、运行才会出问题——升级时人工过一遍 `kernel/conf/user.go` 的字段列表和 mock 是否对齐。
-7. **iOS 工作流也用 `siyuan.patch`**（`release-ios.yml` 同样 `git apply --3way`），改 kernel 补丁时不需要单独处理 iOS，但验证时如果 iOS 有额外源码改动需留意。
-8. 行号偏移（`offset N lines`）不是错误，`git apply` 会自动处理，无需重新生成——只有 `patch does not apply` 才要动手。
+6. **mock 登录态唯一来源是内存**：前端只在启动/刷新时调用 `getCloudUser` 写入 mock 用户，任何后端把 `Conf.User` 清空并广播 `setCloudUser null` 的路径（`cloudAccountAuthFailureHandler`、`RefreshUser` 鉴权失败、`logoutUserLocked`）都会让界面退回登录页；升级时确认 `cloud_account_auth.go` 补丁仍在。issue #36 的临时绕过：在 设置-账号与同步-账号 点「刷新」或重启应用。
+7. **conf.User 字段类型是 float64**，mock 里写 `-1` / `1` 整数字面量没问题（Go 自动转换），但如果官方新增必填字段（非指针、零值不合法），`go build` 不会报错、运行才会出问题——升级时人工过一遍 `kernel/conf/user.go` 的字段列表和 mock 是否对齐。
+8. **iOS 工作流也用 `siyuan.patch`**（`release-ios.yml` 同样 `git apply --3way`），改 kernel 补丁时不需要单独处理 iOS，但验证时如果 iOS 有额外源码改动需留意。
+9. 行号偏移（`offset N lines`）不是错误，`git apply` 会自动处理，无需重新生成——只有 `patch does not apply` 才要动手。
 
 ## 上游 CI 脚本同步操作手册（每次升级必查）
 
@@ -135,6 +137,7 @@ curl -s "https://api.github.com/repos/siyuan-note/siyuan/contents/.github/workfl
 - [ ] 打补丁后 `cd kernel && go build ./api/... ./model/... ./conf/...` 成功
 - [ ] 新旧补丁「新增行内容」语义 diff 一致（第 7 步），或差异有明确理由
 - [ ] `conf.User` mock 字段与 `kernel/conf/user.go` 当前定义一一对应
+- [ ] `cloud_account_auth.go` 的 `cloudAccountAuthFailureHandler` 仍为开头直接返回空函数
 - [ ] catalog.ts 的 `node()` 签名（参数个数/顺序）与补丁假设一致
 - [ ] 已对比上游 master `.github/workflows`，按「上游 CI 脚本同步操作手册」同步本仓库脚本
 - [ ] 所有 `.github/workflows/*.yml` YAML 语法校验通过、关键锚点 grep 复核无误

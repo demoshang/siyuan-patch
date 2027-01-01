@@ -11,8 +11,9 @@
    （通过内存 mock 用户实现，不落盘、不请求云端账号）
 2. **禁用** `自动下载更新安装包`，并注释掉 `CheckUpdate` 调用（不检查更新、不弹更新提示）
 3. 默认关闭 `顶栏显示头衔` `顶栏显示 VIP`
-4. 默认*开启* `点击关闭按钮后缩小到托盘中`
-5. 其他默认值：界面语言 `zh_CN`、同步默认 `S3`、默认生成冲突文档
+4. 忽略云端鉴权失败：伪造 token 触发的 401 不再清除内存 mock 登录态（避免设置页/同步页退回「需要登录」，issue #36）
+5. 默认*开启* `点击关闭按钮后缩小到托盘中`
+6. 其他默认值：界面语言 `zh_CN`、同步默认 `S3`、默认生成冲突文档
 
 > 以下旧描述已与当前版本不符，故移除（均为官方上游变更，非本补丁修改）：
 > - `搜索资源文件内容`、`导出 PDF/图片 添加水印`：官方 v3.3.5 起由付费改为免费（[#16044](https://github.com/siyuan-note/siyuan/issues/16044)）
@@ -34,6 +35,7 @@
 | --- | --- |
 | `kernel/api/setting.go` | `getCloudUser` 返回内存 mock 的 VIP 用户（不落盘） |
 | `kernel/model/cloud_service.go` | `refreshUser()` 直接 return，避免伪造 token 触发报错 |
+| `kernel/model/cloud_account_auth.go` | `cloudAccountAuthFailureHandler()` 直接返回空函数，鉴权失败不再清除 mock 登录态 |
 | `kernel/model/updater.go` | `skipNewVerInstallPkg()` 直接 return true，禁用自动下载安装包 |
 | `kernel/api/system.go` / `kernel/model/mount.go` | 注释掉 `CheckUpdate` 调用 |
 | `kernel/conf/appearance.go` | 默认 `zh_CN`、关闭按钮最小化到托盘 |
